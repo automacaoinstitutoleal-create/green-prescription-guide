@@ -8,6 +8,13 @@
       "when": 1790869356861,
       "tag": "0000_create_app_error_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793987452574,
+      "tag": "0001_doctor_profiles_rqe",
+      "breakpoints": true
     }
   ]
 }
