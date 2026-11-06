@@ -1224,13 +1224,6 @@ export default function Prescription() {
                 </div>
               </div>
 
-              {purpose === "RELATORIO_DETALHADO" && (
-                <div className="p-4 rounded-lg border border-primary/30 bg-primary-soft/40">
-                  <p className="font-semibold text-primary">Quantidade para 12 meses (pela dose máxima ajustada)</p>
-                  <p className="text-sm">{detailedQuantityText(calcDetailedQuantity(maintenanceDrops, selectedProduct.dropsPerBottle))}</p>
-                </div>
-              )}
-
               {/* Maintenance info */}
               {titulationSteps.find(s => s.status === "manutenção") && (
                 <div className="p-4 rounded-lg bg-primary/10 border border-primary/30">
