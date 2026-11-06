@@ -1,4 +1,4 @@
-import { calcDetailedQuantity, detailedQuantityText, type DetailedQuantity } from "./laudoRules";
+import { calcDetailedQuantity, detailedQuantityText, type DetailedQuantity, type LaudoData, FAILURE_REASON_LABEL, ALT_UNFIT_LABEL, ALTERNATIVES_CLOSING, CONFLICT_DECLARATION, doseReportText } from "./laudoRules";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { PATHOLOGIES, getDoseRange, type Product, type TitulationStep, type TitulationConfig } from "./prescriptionData";
@@ -37,6 +37,11 @@ interface PrescriptionInfo {
   bottlesYear?: number;
   bottlesQuarter?: number;
   dropsPerDay?: number;
+  /** Dados estruturados do relatório (versão 2) */
+  laudo?: LaudoData | null;
+  /** Dose de CBD inicial/máxima em mg/dia (precisão integral) */
+  initialCbdMgDay?: number;
+  maxCbdMgDay?: number;
   mgPerDrop: number;       // mg canabinoides totais per drop
   mgCbdPerDrop: number;    // mg CBD per drop
   config: TitulationConfig;
@@ -46,6 +51,11 @@ interface PrescriptionInfo {
   /** When true, the prescription is for legal/judicial purposes:
    * quantidade anual pelo teto de dose; sem impressão de validade. */
   isLegalCase?: boolean;
+}
+
+function fmtMonth(v: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(v || "");
+  return m ? `${m[2]}/${m[1]}` : v;
 }
 
 /** Quantidade anual/trimestral persistida; registros antigos são recalculados
@@ -684,7 +694,7 @@ export function generateLegalReportPDF({
   y = drawSectionHeader(doc, y, "Identificação do médico assistente");
   y = writeKeyValue(doc, y, "Médico(a)", `Dr(a). ${doctor.full_name}`, { gap: 1 });
   y = writeKeyValue(doc, y, "Especialidade", doctor.specialty, { gap: 1 });
-  y = writeKeyValue(doc, y, "Registro profissional", `CRM ${doctor.crm}`, { gap: 1 });
+  y = writeKeyValue(doc, y, "Registro profissional", `CRM ${doctor.crm}${doctor.rqe?.trim() ? ` · RQE nº ${doctor.rqe.trim()}${doctor.especialidade_rqe ? ` · ${doctor.especialidade_rqe}` : ""}` : ""}`, { gap: 1 });
   if (doctor.address) y = writeKeyValue(doc, y, "Endereço profissional", doctor.address, { gap: 1 });
   if (doctor.phone) y = writeKeyValue(doc, y, "Telefone", doctor.phone, { gap: 1 });
   if (doctor.email) y = writeKeyValue(doc, y, "E-mail", doctor.email, { gap: 1 });
@@ -758,7 +768,26 @@ export function generateLegalReportPDF({
     : "Tratamentos prévios tentados";
   y = drawSectionHeader(doc, y, treatmentSectionTitle, { number: 4 });
 
-  if (answers.tratamentos_lista) {
+  const laudo = pd.laudo;
+  if (laudo && laudo.treatments.length > 0) {
+    y = ensureSpace(doc, y, 30);
+    autoTable(doc, {
+      startY: y,
+      head: [["Medicamento/terapia", "Dose máxima", "Início", "Fim", "Motivo da falha", "Descrição"]],
+      body: laudo.treatments.map((t) => [t.name, t.maxDose, fmtMonth(t.start), fmtMonth(t.end), t.reason ? FAILURE_REASON_LABEL[t.reason] : "", t.description]),
+      styles: { fontSize: 8, cellPadding: 1.5 },
+      headStyles: { fillColor: [29, 158, 117] },
+      margin: { left: PDF_THEME.layout.marginX, right: PDF_THEME.layout.marginX },
+    });
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 3;
+    const notUsed = laudo.susItems.filter((s) => s.status === "nao_usado");
+    if (notUsed.length) {
+      y = writeParagraph(doc, y, "Itens do protocolo do SUS não utilizados, com motivo clínico:", { bold: true, gap: 1 });
+      notUsed.forEach((s) => { y = writeParagraph(doc, y, `• ${s.item}: ${s.notUsedReason}`, { gap: 0.8 }); });
+      y += 2;
+    }
+  }
+  if (!laudo && answers.tratamentos_lista) {
     y = writeParagraph(doc, y, "Histórico de medicamentos e terapias utilizadas:", { bold: true, gap: 1 });
     y = writeParagraph(doc, y, answers.tratamentos_lista, { gap: 3 });
   }
@@ -768,6 +797,17 @@ export function generateLegalReportPDF({
   }
   if (answers.efeitos_adversos_previos) {
     y = writeKeyValue(doc, y, "Efeitos adversos significativos com tratamentos anteriores", answers.efeitos_adversos_previos, { gap: 2 });
+  }
+
+  if (laudo && laudo.alternatives.length > 0) {
+    y = writeParagraph(doc, y, "Alternativas disponíveis no Brasil, incluindo produtos de Cannabis em farmácias:", { bold: true, gap: 1 });
+    laudo.alternatives.forEach((a) => {
+      const line = a.status === "usado"
+        ? `• ${a.option} — utilizado: ${a.product}, ${a.dose}, por ${a.duration}. Resultado: ${a.result}.`
+        : `• ${a.option} — não adequado: ${a.unfitReason ? ALT_UNFIT_LABEL[a.unfitReason] : ""}${a.unfitText ? ` (${a.unfitText})` : ""}.`;
+      y = writeParagraph(doc, y, line, { gap: 0.8 });
+    });
+    y = writeParagraph(doc, y, ALTERNATIVES_CLOSING, { gap: 3 });
   }
 
   // ─── 5. Justificativa Clínica do Canabidiol ───
@@ -807,6 +847,14 @@ export function generateLegalReportPDF({
   if (pd.patientWeight) {
     const mgKgDay = +(mgCbdPerDay / pd.patientWeight).toFixed(2);
     y = writeKeyValue(doc, y, "Dose por peso corporal", `${mgKgDay} mg de CBD por kg, por dia.`, { gap: 1 });
+  }
+  if (pd.patientWeight && pd.initialCbdMgDay != null && pd.maxCbdMgDay != null) {
+    y = writeParagraph(doc, y, doseReportText({ initialMgDay: pd.initialCbdMgDay, maxMgDay: pd.maxCbdMgDay, weightKg: pd.patientWeight }), { gap: 2 });
+  }
+  if (laudo && laudo.scales.length > 0) {
+    y = writeParagraph(doc, y, "Escalas de base (para reavaliação da resposta):", { bold: true, gap: 1 });
+    laudo.scales.forEach((s) => { y = writeParagraph(doc, y, `• ${s.scale}: ${s.value} — em ${formatDateBR(s.date)}`, { gap: 0.8 }); });
+    y += 2;
   }
   if (answers.duracao_tratamento) {
     y = writeKeyValue(doc, y, "Duração estimada do tratamento", answers.duracao_tratamento, { gap: 1 });
@@ -863,6 +911,11 @@ export function generateLegalReportPDF({
   if (answers.observacoes_finais) {
     y = writeParagraph(doc, y, "Observações adicionais:", { bold: true, gap: 1 });
     y = writeParagraph(doc, y, answers.observacoes_finais, { gap: 2 });
+  }
+
+  // ─── Declaração de ausência de conflito ───
+  if (laudo?.conflictDeclared) {
+    y = writeParagraph(doc, y, CONFLICT_DECLARATION, { italic: true, gap: 3 });
   }
 
   // ─── Assinatura ───

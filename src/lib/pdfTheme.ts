@@ -78,9 +78,20 @@ export interface DoctorInfo {
   full_name: string;
   crm: string;
   specialty: string;
+  /** RQE autodeclarado (não verificado) */
+  rqe?: string | null;
+  especialidade_rqe?: string | null;
   phone?: string;
   address?: string;
   email?: string;
+}
+
+/** "CRM/UF nº · RQE nº · Especialidade" quando há RQE; senão formato anterior. */
+export function doctorCredentialLine(d: DoctorInfo): string {
+  if (d.rqe && d.rqe.trim()) {
+    return `CRM ${d.crm} · RQE nº ${d.rqe.trim()} · ${(d.especialidade_rqe || d.specialty || "").trim()}`;
+  }
+  return `${d.specialty} · CRM ${d.crm}`;
 }
 
 export interface PatientInfo {
@@ -192,7 +203,7 @@ export function drawPageHeader(doc: jsPDF, opts: HeaderOptions): number {
   // Subdetalhes do médico
   doc.setFontSize(PDF_THEME.font.bodySm);
   setColor(doc, PDF_THEME.color.textMuted);
-  doc.text(`${opts.doctor.specialty} · CRM ${opts.doctor.crm}`, M, y);
+  doc.text(doctorCredentialLine(opts.doctor), M, y);
   y += 4;
 
   // Endereço/telefone do médico
@@ -561,7 +572,7 @@ export function drawSignatureBlock(doc: jsPDF, y: number, opts: SignatureBlockOp
   doc.setFont("helvetica", "normal");
   doc.setFontSize(PDF_THEME.font.metadata);
   setColor(doc, PDF_THEME.color.textMuted);
-  doc.text(`${opts.doctor.specialty} · CRM ${opts.doctor.crm}`, xText, y, { align });
+  doc.text(doctorCredentialLine(opts.doctor), xText, y, { align });
   y += 3.5;
 
   if (opts.doctor.phone) {
