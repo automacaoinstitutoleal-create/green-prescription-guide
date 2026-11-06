@@ -101,3 +101,219 @@ export function refreshUntouchedDefaults(
   }
   return out;
 }
+
+// ═══════════════════ Entrega 2 — dados estruturados do relatório ═══════════════════
+// Estrutura irmã das respostas em texto (answers), versionada dentro de
+// prescription_data.laudo. Registros antigos não têm `laudo` e seguem
+// usando os textos legados.
+
+export const LAUDO_VERSION = 2;
+
+export type FailureReason = "ineficacia" | "efeito_adverso" | "contraindicacao";
+export const FAILURE_REASON_LABEL: Record<FailureReason, string> = {
+  ineficacia: "Ineficácia",
+  efeito_adverso: "Efeito adverso",
+  contraindicacao: "Contraindicação",
+};
+
+export interface TreatmentRow {
+  id: string;
+  name: string;
+  maxDose: string;
+  start: string; // AAAA-MM ou AAAA-MM-DD
+  end: string;
+  reason: FailureReason | "";
+  description: string;
+  /** Nome do item do protocolo SUS a que esta linha corresponde, se houver */
+  susItem?: string;
+}
+
+export interface SusItemStatus {
+  item: string;
+  status: "usado" | "nao_usado" | "";
+  notUsedReason: string;
+}
+
+export type AlternativeUnfitReason = "concentracao_insuficiente" | "composicao_diferente" | "falha_anterior" | "outro";
+export const ALT_UNFIT_LABEL: Record<AlternativeUnfitReason, string> = {
+  concentracao_insuficiente: "Concentração insuficiente para volume viável",
+  composicao_diferente: "Composição diferente",
+  falha_anterior: "Falha anterior",
+  outro: "Outro",
+};
+
+export interface AlternativeRow {
+  id: string;
+  option: string;
+  status: "usado" | "nao_serve" | "";
+  product: string;
+  dose: string;
+  duration: string;
+  result: string;
+  unfitReason: AlternativeUnfitReason | "";
+  unfitText: string;
+}
+
+export interface ScaleRow {
+  id: string;
+  scale: string;
+  value: string;
+  date: string; // AAAA-MM-DD
+}
+
+export interface LaudoData {
+  version: number;
+  treatments: TreatmentRow[];
+  susItems: SusItemStatus[];
+  alternatives: AlternativeRow[];
+  scales: ScaleRow[];
+  conflictDeclared: boolean;
+}
+
+export const CONFLICT_DECLARATION =
+  "Declaro não possuir vínculo comercial, financeiro ou de patrocínio com o fabricante, o importador ou o distribuidor do produto prescrito.";
+
+export const ALTERNATIVES_CLOSING =
+  "Não há, entre as alternativas terapêuticas disponíveis no mercado brasileiro, opção adequada para este paciente, pelos motivos acima.";
+
+type PathologyGroup = "dor" | "tea" | "epilepsia" | "ansiedade" | "insonia" | "outra";
+export function pathologyGroup(name: string): PathologyGroup {
+  const n = name.toLowerCase();
+  if (n.includes("fibromialgia") || n.includes("dor")) return "dor";
+  if (n.includes("tea") || n.includes("autismo")) return "tea";
+  if (n.includes("epilepsia")) return "epilepsia";
+  if (n.includes("ansiedade") || n.includes("pânico")) return "ansiedade";
+  if (n.includes("insônia")) return "insonia";
+  return "outra";
+}
+
+/**
+ * Itens do protocolo SUS exibidos automaticamente.
+ * Dor/fibromialgia e TEA: lista definida no documento aprovado.
+ * Epilepsia: antiepilépticos do PCDT Epilepsia (Portaria Conjunta
+ * SAES/SCTIE/MS nº 17/2018), sem acrescentar fármacos fora dessa lista.
+ */
+export const SUS_PROTOCOL: Partial<Record<PathologyGroup, string[]>> = {
+  dor: ["Amitriptilina", "Nortriptilina", "Gabapentina", "Morfina"],
+  tea: ["Risperidona"],
+  epilepsia: [
+    "Valproato de sódio / ácido valproico", "Carbamazepina", "Lamotrigina", "Topiramato",
+    "Levetiracetam", "Fenobarbital", "Fenitoína", "Clobazam", "Etossuximida", "Gabapentina",
+    "Primidona", "Vigabatrina",
+  ],
+};
+export const EPILEPSY_MIN_USED = 2;
+
+export function susItemsFor(pathologyNames: string[]): string[] {
+  const out: string[] = [];
+  for (const n of pathologyNames) for (const i of SUS_PROTOCOL[pathologyGroup(n)] ?? []) if (!out.includes(i)) out.push(i);
+  return out;
+}
+
+export const SCALE_SUGGESTIONS: Record<PathologyGroup, string[]> = {
+  dor: ["EVA (0–10)", "FIQR"],
+  tea: ["CGI-S", "ATEC", "ABC"],
+  epilepsia: ["Crises/mês (últimos 3 meses)"],
+  ansiedade: ["GAD-7", "HAM-A"],
+  insonia: ["ISI"],
+  outra: [],
+};
+export function scaleSuggestionsFor(pathologyNames: string[]): string[] {
+  return Array.from(new Set(pathologyNames.flatMap((n) => SCALE_SUGGESTIONS[pathologyGroup(n)])));
+}
+
+/** Sincroniza a lista SUS com as patologias, preservando o que já foi preenchido. */
+export function syncSusItems(current: SusItemStatus[], pathologyNames: string[]): SusItemStatus[] {
+  return susItemsFor(pathologyNames).map((item) => current.find((c) => c.item === item) ?? { item, status: "", notUsedReason: "" });
+}
+
+export function emptyLaudo(): LaudoData {
+  return { version: LAUDO_VERSION, treatments: [], susItems: [], alternatives: [], scales: [], conflictDeclared: false };
+}
+
+const filled = (s: string | undefined) => Boolean(s && s.trim());
+function treatmentComplete(t: TreatmentRow) {
+  return filled(t.name) && filled(t.maxDose) && filled(t.start) && filled(t.end) && t.reason !== "" && filled(t.description);
+}
+
+/** Pendências que BLOQUEIAM a emissão (esclarecimento do usuário de 06/11/2026). */
+export function blockingIssues(input: { laudo: LaudoData; weight: number | null | undefined; pathologyNames: string[] }): string[] {
+  const { laudo, weight, pathologyNames } = input;
+  const issues: string[] = [];
+  if (!weight || weight <= 0) issues.push("Informe o peso do paciente (maior que zero) no cadastro.");
+  const validScales = laudo.scales.filter((s) => filled(s.scale) && filled(s.value) && filled(s.date));
+  if (validScales.length < 1) issues.push("Registre pelo menos uma escala com valor e data.");
+  if (laudo.scales.some((s) => (filled(s.scale) || filled(s.value) || filled(s.date)) && !(filled(s.scale) && filled(s.value) && filled(s.date))))
+    issues.push("Complete nome, valor e data de todas as escalas iniciadas.");
+  for (const t of laudo.treatments) if (!treatmentComplete(t)) { issues.push(`Complete todos os campos do tratamento "${t.name || "sem nome"}".`); }
+  for (const s of laudo.susItems) {
+    if (s.status === "") issues.push(`Protocolo SUS: indique se usou ${s.item}.`);
+    else if (s.status === "nao_usado" && !filled(s.notUsedReason)) issues.push(`Protocolo SUS: informe o motivo clínico para não ter usado ${s.item}.`);
+    else if (s.status === "usado" && !laudo.treatments.some((t) => t.susItem === s.item && treatmentComplete(t)))
+      issues.push(`Protocolo SUS: preencha a linha de tratamento de ${s.item}.`);
+  }
+  if (pathologyNames.some((n) => pathologyGroup(n) === "epilepsia")) {
+    const used = laudo.susItems.filter((s) => SUS_PROTOCOL.epilepsia!.includes(s.item) && s.status === "usado").length;
+    if (used < EPILEPSY_MIN_USED) issues.push(`Epilepsia: registre pelo menos ${EPILEPSY_MIN_USED} antiepilépticos do protocolo já utilizados.`);
+  }
+  if (laudo.treatments.length === 0) issues.push("Adicione pelo menos um tratamento prévio na tabela.");
+  if (laudo.alternatives.length === 0) issues.push("Registre pelo menos uma alternativa disponível no Brasil (incluindo Cannabis em farmácias).");
+  for (const a of laudo.alternatives) {
+    const label = a.option || "sem nome";
+    if (!filled(a.option) || a.status === "") issues.push(`Alternativa "${label}": informe a opção e se foi usada ou não serve.`);
+    else if (a.status === "usado" && !(filled(a.product) && filled(a.dose) && filled(a.duration) && filled(a.result)))
+      issues.push(`Alternativa "${label}": preencha produto, dose, tempo e resultado.`);
+    else if (a.status === "nao_serve" && (a.unfitReason === "" || (a.unfitReason === "outro" && !filled(a.unfitText))))
+      issues.push(`Alternativa "${label}": informe o motivo.`);
+  }
+  if (!laudo.conflictDeclared) issues.push("Marque a declaração de ausência de vínculo com o fabricante.");
+  return issues;
+}
+
+// ─── Roteiros curtos para ditado (evolução, sintomas, impacto) ───
+export const DICTATION_SCRIPT = "Quando começou? Como piorou? O que o paciente deixou de conseguir fazer?";
+export const STORY_FIELDS = ["evolucao", "sintomas_atuais", "impacto_funcional"] as const;
+export const STANDARD_STORY_WARNING = "O relato do paciente está igual ao texto padrão. Descreva o caso deste paciente.";
+export function storyIsStandard(answers: Record<string, string>): boolean {
+  return STORY_FIELDS.some((f) => (answers[f] ?? "").trim() === DICTATION_SCRIPT);
+}
+
+// ─── Dose no relatório ───
+export function doseReportText(p: { initialMgDay: number; maxMgDay: number; weightKg: number }): string {
+  return `Dose inicial de ${fmtBR(p.initialMgDay, 1)} mg/dia, com ajuste progressivo conforme resposta clínica até ${fmtBR(p.maxMgDay, 1)} mg/dia (${fmtBR(p.maxMgDay / p.weightKg, 2)} mg/kg/dia). A quantidade foi calculada pela dose máxima do ajuste, para evitar interrupção do tratamento durante a titulação.`;
+}
+
+// ─── Pendências internas (revisão; nunca bloqueiam nem avisam o médico, exceto relato padrão) ───
+export interface ReviewFinding { code: string; section: string; what: string; why: string; fix: string }
+
+/**
+ * Mapeamento conservador patologia → especialidades de RQE compatíveis.
+ * Usado apenas para pendência interna; sem RQE ou sem correspondência = revisar.
+ * O RQE é autodeclarado e não é verificado em registro oficial.
+ */
+export const RQE_AREAS: Record<PathologyGroup, string[]> = {
+  dor: ["dor", "reumatologia", "anestesiologia", "neurologia", "fisiatria", "medicina física"],
+  tea: ["psiquiatria", "neurologia", "neuropediatria", "pediatria"],
+  epilepsia: ["neurologia", "neuropediatria", "neurofisiologia"],
+  ansiedade: ["psiquiatria"],
+  insonia: ["psiquiatria", "neurologia", "medicina do sono"],
+  outra: [],
+};
+
+export function reviewFindings(s: {
+  conclusion: string; rqe?: string | null; rqeSpecialty?: string | null; pathologyNames: string[];
+  maxMgDay: number; weightKg: number; literatureMaxMgDay: number; answers: Record<string, string>;
+}): ReviewFinding[] {
+  const out: ReviewFinding[] = [];
+  const kw = missingConclusionKeywords(s.conclusion);
+  if (kw.length) out.push({ code: "palavras_conclusao", section: "Conclusão clínica", what: `Faltam: ${kw.join(", ")}`, why: "A conclusão sugerida traz essas palavras e elas foram removidas.", fix: "Reinserir IMPRESCINDÍVEL e URGENTES na conclusão, se clinicamente adequado." });
+  const groups = Array.from(new Set(s.pathologyNames.map(pathologyGroup))).filter((g) => RQE_AREAS[g].length);
+  const spec = (s.rqeSpecialty ?? "").toLowerCase();
+  if (!s.rqe?.trim() || (groups.length && !groups.every((g) => RQE_AREAS[g].some((a) => spec.includes(a)))))
+    out.push({ code: "rqe", section: "Identificação do médico", what: s.rqe?.trim() ? `RQE em "${s.rqeSpecialty || "—"}" não corresponde à área da patologia` : "RQE ausente", why: "Relatório sem RQE na área da patologia tende a ser questionado.", fix: "Confirmar RQE e especialidade no perfil do médico." });
+  if (s.literatureMaxMgDay > 0 && s.maxMgDay > s.literatureMaxMgDay + 1e-9)
+    out.push({ code: "dose_acima", section: "Protocolo terapêutico", what: `Dose máxima ${fmtBR(s.maxMgDay, 2)} mg/dia acima de ${fmtBR(s.literatureMaxMgDay, 0)} mg/dia da literatura`, why: "Dose acima da faixa do catálogo/literatura.", fix: "Conferir a dose ou justificar clinicamente no relatório." });
+  if (storyIsStandard(s.answers))
+    out.push({ code: "relato_padrao", section: "História da doença atual", what: "Relato igual ao roteiro padrão", why: "O relato não descreve o caso deste paciente.", fix: "Descrever evolução, sintomas e impacto do paciente." });
+  return out;
+}
