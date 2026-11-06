@@ -4,7 +4,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { AppShell } from "@/components/AppShell";
-import { Download, FileText, BookOpen, Calendar, Activity, Scale } from "lucide-react";
+import { Download, FileText, BookOpen, Calendar, Activity, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { generatePrescriptionPDF, generatePatientGuidePDF } from "@/lib/pdfGenerator";
 import { PRODUCTS } from "@/lib/prescriptionData";
 import { cn, formatDateBR } from "@/lib/utils";
@@ -17,6 +18,7 @@ interface PrescriptionRow {
   calculated_dose: number | null;
   dose_per_kg: number | null;
   tcle_accepted: boolean;
+  titulation_protocol?: unknown;
   prescription_data: Record<string, unknown>;
   created_at: string;
 }
@@ -80,6 +82,53 @@ export default function PatientHistory() {
     } catch (error) {
       void reportAppError({ screen: "historico_paciente", operation: "baixar_receita", stage: "regenerar_pdf", error, doctorId: user?.id });
     }
+  };
+
+  const [renewing, setRenewing] = useState<string | null>(null);
+  const [renewed, setRenewed] = useState<{ sourceId: string; url: string; filename: string } | null>(null);
+
+  // Renovação: cria NOVA emissão com data atual, mesma prescrição e anamnese.
+  // O registro original é preservado. Salva antes de gerar o PDF; o download
+  // exige clique explícito (compatibilidade com celulares).
+  const handleRenew = async (presc: PrescriptionRow) => {
+    if (!user || !patient || !doctor) return;
+    setRenewing(presc.id);
+    if (renewed) URL.revokeObjectURL(renewed.url);
+    setRenewed(null);
+    const renewedData = {
+      ...(presc.prescription_data || {}),
+      renewedFromId: presc.id,
+      renewedAt: new Date().toISOString(),
+      issueType: "renovacao",
+    };
+    const { data: inserted, error } = await supabase.from("prescriptions").insert({
+      doctor_id: user.id,
+      patient_id: patient.id,
+      pathology: presc.pathology,
+      product: presc.product,
+      dose_per_kg: presc.dose_per_kg,
+      calculated_dose: presc.calculated_dose,
+      titulation_protocol: JSON.parse(JSON.stringify(presc.titulation_protocol ?? null)),
+      tcle_accepted: presc.tcle_accepted,
+      prescription_data: JSON.parse(JSON.stringify(renewedData)),
+    }).select("*").single();
+    if (error || !inserted) {
+      void reportAppError({ screen: "historico_paciente", operation: "renovar_receita", stage: "persistencia", error: error ?? new Error("Sem retorno"), doctorId: user.id });
+      toast.error("Não foi possível renovar a receita. Tente novamente.");
+      setRenewing(null);
+      return;
+    }
+    try {
+      const pd = renewedData as unknown as Parameters<typeof generatePrescriptionPDF>[0]["prescriptionData"];
+      const pdf = generatePrescriptionPDF({ doctor, patient, prescriptionData: pd, autoSave: false });
+      setRenewed({ sourceId: presc.id, url: URL.createObjectURL(pdf.blob), filename: pdf.filename });
+      setPrescriptions((prev) => [inserted as PrescriptionRow, ...prev]);
+      toast.success("Receita renovada e salva. Clique em baixar.");
+    } catch (err) {
+      void reportAppError({ screen: "historico_paciente", operation: "renovar_receita", stage: "gerar_pdf", error: err, doctorId: user.id });
+      toast.error("A renovação foi salva, mas o PDF não pôde ser gerado.");
+    }
+    setRenewing(null);
   };
 
   const handleDownloadGuide = (presc: PrescriptionRow) => {
@@ -226,7 +275,11 @@ export default function PatientHistory() {
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => handleRedownload(p)}>
                           <Download className="mr-1 h-3.5 w-3.5" />
-                          Receita
+                          Baixar receita desta emissão
+                        </Button>
+                        <Button size="sm" onClick={() => handleRenew(p)} disabled={renewing !== null}>
+                          <RefreshCw className="mr-1 h-3.5 w-3.5" />
+                          {renewing === p.id ? "Renovando…" : "Renovar receita"}
                         </Button>
                         <Button size="sm" variant="outline" onClick={() => handleDownloadGuide(p)}>
                           <BookOpen className="mr-1 h-3.5 w-3.5" />
@@ -235,6 +288,17 @@ export default function PatientHistory() {
                       </div>
                     </div>
 
+                    {renewed?.sourceId === p.id && (
+                      <div className="mt-3 rounded-md border border-primary/30 bg-primary-soft/40 p-3 text-[13px]">
+                        <p className="font-medium">Nova emissão salva com a data de hoje, pronta para assinatura.</p>
+                        <a href={renewed.url} download={renewed.filename} className="mt-2 inline-flex items-center gap-1 font-semibold text-primary underline">
+                          <Download className="h-3.5 w-3.5" /> Baixar receita renovada
+                        </a>
+                      </div>
+                    )}
+                    {(p.prescription_data as { issueType?: string })?.issueType === "renovacao" && (
+                      <span className="mt-2 inline-block chip-primary">Renovação</span>
+                    )}
                     <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-3">
                       <Pill label="Produto" value={p.product} />
                       <Pill label="Dose" value={p.calculated_dose != null ? `${p.calculated_dose} mg/dia` : "—"} mono />
