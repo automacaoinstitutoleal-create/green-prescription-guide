@@ -1,3 +1,4 @@
+import { conclusionDefault, interruptionRiskParagraph, productJustificationDefault } from "./laudoRules";
 // ═══════════════════════════════════════════════════════════════════
 // Anamnese Médica Detalhada
 //
@@ -52,6 +53,12 @@ export interface AnamneseSection {
 
 /** Contexto usado para preencher textos padrão e definir visibilidade. */
 export interface AnamneseContext {
+  /** Dose diária de CBD pelo teto ajustado (mg/dia), precisão integral */
+  doseMgDay?: number;
+  /** Concentração total do produto (mg/mL) */
+  productMgMl?: number;
+  /** Nomes das patologias selecionadas */
+  pathologyNames?: string[];
   patientName: string;
   patientAge: number | null;
   pathology: string;
@@ -236,14 +243,14 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
       },
       {
         id: "produto_escolhido_justificativa",
-        label: "Por que a formulação Greenlion específica foi escolhida",
+        label: "Por que o produto Greenlion indicado foi escolhido",
         type: "textarea",
         hint:
-          "A Greenlion possui composição única no mercado brasileiro. Justifique por que ESTE produto é o mais adequado para este caso.",
+          "Se o paciente já usa o produto e melhorou, descreva.",
         required: true,
         voiceCapture: true,
         defaultText:
-          "A formulação {product_label} foi escolhida por apresentar perfil de canabinoides otimizado para o quadro clínico do paciente. Diferente de produtos de canabidiol isolado, a formulação Greenlion contém {product_cannabinoids}, oferecendo o chamado 'efeito entourage' — sinergismo entre canabinoides e terpenos que potencializa a resposta clínica em comparação ao CBD isolado (Pamplona et al., 2018: 71% de melhora com espectro completo vs 46% com CBD purificado). A composição específica desta formulação atende às necessidades terapêuticas do quadro de {pathology}, sendo a opção mais adequada disponível no mercado brasileiro para este caso.",
+          "{product_justification}",
       },
     ],
   },
@@ -302,7 +309,7 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
         required: true,
         voiceCapture: true,
         defaultText:
-          "A interrupção ou ausência de acesso ao tratamento implica retorno do quadro álgico e funcional em sua forma original, com retomada do ciclo de uso de medicamentos sintomáticos que já demonstraram efeitos adversos limitantes ou ineficácia neste paciente. Há risco de agravamento progressivo do quadro e de comorbidades secundárias, com prejuízo cumulativo à qualidade de vida e à capacidade funcional do paciente.",
+          "{interruption_risk}",
       },
       {
         id: "urgencia",
@@ -348,11 +355,12 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
         id: "conclusao_texto",
         label: "Conclusão e indicação terapêutica",
         type: "textarea",
-        hint: "Resumo clínico final. Afirme a necessidade terapêutica do canabidiol para este paciente.",
+        hint:
+          "Conclusão sugerida editável. Mantenha os fatos clínicos do caso.",
         required: true,
         voiceCapture: true,
         defaultText:
-          "Pelo quadro clínico apresentado, pelos resultados insatisfatórios das alternativas terapêuticas previamente tentadas e pelo perfil de segurança e eficácia do canabidiol nesta condição, atesto que o tratamento com {product_label} é necessário e indicado para o paciente {patient_name}, sendo a melhor opção terapêutica disponível para o caso no momento atual. A continuidade do tratamento é fundamental para a manutenção da qualidade de vida e da capacidade funcional do paciente.",
+          "{conclusion}",
       },
       {
         id: "observacoes_finais",
@@ -403,7 +411,10 @@ export function fillDefaultText(text: string, ctx: AnamneseContext): string {
     .replace(/\{product_label\}/g, ctx.productLabel)
     .replace(/\{product_line\}/g, ctx.productLine)
     .replace(/\{product_cannabinoids\}/g, ctx.productCannabinoids)
-    .replace(/\{dose_summary\}/g, ctx.doseSummary);
+    .replace(/\{dose_summary\}/g, ctx.doseSummary)
+    .replace(/\{product_justification\}/g, () => productJustificationDefault({ productLabel: ctx.productLabel, cannabinoids: ctx.productCannabinoids, mgMl: ctx.productMgMl ?? 0, doseMgDay: ctx.doseMgDay ?? 0 }))
+    .replace(/\{interruption_risk\}/g, () => interruptionRiskParagraph(ctx.pathologyNames ?? [ctx.pathology]))
+    .replace(/\{conclusion\}/g, () => conclusionDefault({ productLabel: ctx.productLabel, doseMgDay: ctx.doseMgDay ?? 0, pathologyNames: ctx.pathologyNames ?? [ctx.pathology] }));
 }
 
 /**
