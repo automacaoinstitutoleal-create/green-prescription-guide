@@ -10,8 +10,8 @@
 // 2. RELATORIO_DETALHADO: casos que requerem documentação médica
 //    aprofundada — pacientes com tratamento contínuo, quadros refratários,
 //    necessidade de demonstrar a imprescindibilidade clínica do canabidiol.
-//    Inclui anamnese expandida, dose máxima já estabelecida e validade
-//    estendida da receita para garantir continuidade terapêutica.
+//    Inclui anamnese expandida e quantidade anual calculada pela dose
+//    máxima ajustada, para garantir continuidade terapêutica.
 //    O relatório gerado é um documento médico fundamentado, sem termos
 //    jurídicos.
 // ═══════════════════════════════════════════════════════════════════
@@ -48,7 +48,7 @@ export const PRESCRIPTION_PURPOSES: PrescriptionPurposeMeta[] = [
       "Para casos de tratamento contínuo de longo prazo, quadros refratários ou que demandem documentação clínica aprofundada. Inclui anamnese expandida e gera um Relatório Médico Detalhado fundamentando a imprescindibilidade clínica.",
     consequences: [
       "Anamnese expandida com história clínica completa",
-      "Receita com dose máxima já estabelecida e validade estendida (1 ano) para garantir continuidade do tratamento",
+      "Receita com dose máxima ajustada e quantidade calculada para 12 meses de tratamento",
       "Guia de uso para o paciente com titulação progressiva (mesma do fluxo padrão)",
       "Relatório Médico Detalhado fundamentando a imprescindibilidade clínica",
     ],

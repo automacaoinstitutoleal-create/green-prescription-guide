@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,6 +27,7 @@ import { AnamneseForm } from "@/components/AnamneseForm";
 import { AppShell } from "@/components/AppShell";
 import { cn } from "@/lib/utils";
 import { reportAppError } from "@/lib/errorLogger";
+import { calcDetailedQuantity, detailedQuantityText, cbdMgPerDay, refreshUntouchedDefaults } from "@/lib/laudoRules";
 
 interface Patient {
   id: string;
@@ -185,8 +186,8 @@ export default function Prescription() {
 
     // SEMPRE gera os passos de titulação — o Guia do Paciente precisa deles
     // mesmo no fluxo de relatório detalhado, porque o paciente faz o ajuste
-    // gradual normalmente. O que muda no fluxo de relatório é apenas a
-    // validade da Receita (1 ano em vez de 30 dias).
+    // gradual normalmente. No fluxo de relatório a quantidade é anual,
+    // calculada pelo teto de dose.
     const steps = generateTitulationProtocol(titConfig, selectedProduct, patient.weight);
     setTitulationSteps(steps);
 
@@ -241,12 +242,12 @@ export default function Prescription() {
   useEffect(() => {
     if (selectedProduct) {
       if (purpose === "RELATORIO_DETALHADO") {
-        setEditQuantity(`${editableBottles} frasco(s) de 30 mL/mês — uso contínuo · validade 1 ano`);
+        setEditQuantity(detailedQuantityText(calcDetailedQuantity(maintenanceDrops, selectedProduct.dropsPerBottle)));
       } else {
         setEditQuantity(`${editableBottles} frasco(s) de 30 mL — 30 dias até retorno médico`);
       }
     }
-  }, [editableBottles, selectedProduct, purpose]);
+  }, [editableBottles, selectedProduct, purpose, maintenanceDrops]);
 
   // Pré-preenche os textos da anamnese quando o médico chega ao Step 6 do
   // fluxo de Relatório Detalhado pela primeira vez (sem sobrescrever se já
@@ -262,8 +263,6 @@ export default function Prescription() {
     ) {
       // Verifica se algum campo já tem texto — se sim, médico já editou,
       // não sobrescreve nada.
-      const hasContent = Object.values(anamneseAnswers).some((v) => v && v.trim());
-      if (hasContent) return;
 
       // Resumo dos canabinoides do produto, para ser inserido no defaultText
       const cannabinoidsSummary = selectedProduct.cannabinoids
@@ -283,16 +282,24 @@ export default function Prescription() {
         productLabel: selectedProduct.fullLabel,
         productLine: selectedProduct.productLine || "PRECISION",
         productCannabinoids: cannabinoidsSummary,
+        doseMgDay: cbdMgPerDay(maintenanceDrops, selectedProduct),
+        productMgMl: selectedProduct.mgMl,
+        pathologyNames: selectedPathologies.map((p) => p.name),
         doseSummary: `${maintenanceDrops} gotas a cada 12 horas (via ${via})`,
         healthcareCoverage:
           ((patient as { healthcare_coverage?: string }).healthcare_coverage as
             "SUS" | "PLANO" | "PARTICULAR" | undefined) || "PARTICULAR",
       };
-      setAnamneseAnswers(prefillAnamneseDefaults(ctx));
+      // Atualiza apenas textos sugeridos que o médico não editou.
+      const nextDefaults = prefillAnamneseDefaults(ctx);
+      const prevDefaults = lastDefaultsRef.current;
+      lastDefaultsRef.current = nextDefaults;
+      setAnamneseAnswers((cur) => refreshUntouchedDefaults(cur, prevDefaults, nextDefaults));
     }
-    // Disparar apenas quando entrar no step 6 (não a cada mudança de answers)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, purpose, primaryPathology, selectedProduct]);
+  }, [step, purpose, primaryPathology, selectedProduct, maintenanceDrops, selectedPathologies]);
+
+  const lastDefaultsRef = useRef<Record<string, string>>({});
 
   const handleSaveAndDownload = async (docType: "receita" | "guia" | "ambos" | "relatorio") => {
     if (!user || !patient || !doctor) {
@@ -327,6 +334,9 @@ export default function Prescription() {
       titulationSteps,
       patientWeight: patient.weight,
       bottles: editableBottles,
+      ...(purpose === "RELATORIO_DETALHADO"
+        ? (({ bottlesYear, bottlesQuarter, dropsPerDay }) => ({ bottlesYear, bottlesQuarter, dropsPerDay }))(calcDetailedQuantity(maintenanceDrops, selectedProduct.dropsPerBottle))
+        : {}),
       mgPerDrop,
       mgCbdPerDrop,
       config: titConfig,
@@ -397,7 +407,7 @@ export default function Prescription() {
           ...anamneseAnswers,
           posologia_resumo: anamneseAnswers.posologia_resumo?.trim()
             ? anamneseAnswers.posologia_resumo
-            : `${dropsPerDose} gota(s) por via ${titConfig.via || "sublingual"}, de 12 em 12 horas (${titConfig.time1 || "08:00"} e ${titConfig.time2 || "20:00"}). Dose diária: ${mgCanDay} mg de canabinoides totais (${mgCbdDay} mg de CBD). Quantidade: ${editableBottles} frasco(s)/mês. Validade: 1 ano.`,
+            : `${dropsPerDose} gota(s) por via ${titConfig.via || "sublingual"}, de 12 em 12 horas (${titConfig.time1 || "08:00"} e ${titConfig.time2 || "20:00"}). Dose diária: ${mgCanDay} mg de canabinoides totais (${mgCbdDay} mg de CBD). ${detailedQuantityText(calcDetailedQuantity(maintenanceDrops, selectedProduct.dropsPerBottle))}`,
         };
 
         // Cobertura de saúde do paciente (campo no Supabase patients)
@@ -746,7 +756,7 @@ export default function Prescription() {
                     <FileText className="h-4 w-4 text-primary" /> Anamnese expandida nas próximas etapas
                   </p>
                   <p className="text-ink-soft text-xs mt-1">
-                    Você preencherá uma anamnese clínica detalhada para gerar o Relatório Médico Detalhado, com história da doença, tratamentos prévios e justificativa clínica do canabidiol. Cada campo já vem com texto sugerido — você pode aceitar e ajustar conforme o caso, ou usar o microfone para ditar a fala do paciente. A receita terá dose máxima estabelecida e validade estendida de 1 ano para garantir continuidade do tratamento.
+                    Você preencherá uma anamnese clínica detalhada para gerar o Relatório Médico Detalhado, com história da doença, tratamentos prévios e justificativa clínica do canabidiol. Cada campo já vem com texto sugerido — você pode aceitar e ajustar conforme o caso, ou usar o microfone para ditar a fala do paciente. A quantidade da receita é calculada pela dose máxima ajustada, para 12 meses de tratamento.
                   </p>
                 </div>
               )}
@@ -983,7 +993,7 @@ export default function Prescription() {
                   onClick={() => {
                     if (purpose === "RELATORIO_DETALHADO" && selectedProduct && primaryPathology) {
                       // Em judicialização a receita é emitida na dose MÁXIMA (uso
-                      // contínuo, validade 1 ano), mas o Guia do Paciente precisa
+                      // contínuo, quantidade anual), mas o Guia do Paciente precisa
                       // manter a titulação progressiva: começa na dose inicial da
                       // literatura e sobe até a manutenção.
                       const maxDropsDay = mgDayToDropsDay(combined.doseMax, selectedProduct);
@@ -1254,11 +1264,15 @@ export default function Prescription() {
                   </Table>
                 </div>
                 <div className="flex items-center gap-4">
+                  {purpose === "RELATORIO_DETALHADO" ? (
+                  <p className="text-sm font-medium">{detailedQuantityText(calcDetailedQuantity(maintenanceDrops, selectedProduct.dropsPerBottle))}</p>
+                  ) : (<>
                   <p className="text-sm">{totalDrops30} gotas ÷ {selectedProduct.dropsPerBottle} gotas/frasco = <strong>{Math.ceil(totalDrops30 / selectedProduct.dropsPerBottle)}</strong> frasco(s)</p>
                   <div className="flex items-center gap-2">
                     <Label>Frascos (editável):</Label>
                     <Input type="number" min={1} className="w-20" value={editableBottles} onChange={e => setEditableBottles(Number(e.target.value))} />
                   </div>
+                  </>)}
                 </div>
               </div>
 
@@ -1291,7 +1305,7 @@ export default function Prescription() {
                     <FileText className="h-4 w-4 text-primary" /> Prescrição com relatório médico detalhado
                   </p>
                   <p className="text-xs text-ink-soft mt-1">
-                    A receita será emitida com dose máxima estabelecida ({maintenanceDrops} gotas × 2/dia) e validade de 1 ano para garantir continuidade do tratamento. O Guia do Paciente segue o protocolo padrão de titulação progressiva — o paciente faz o ajuste gradual normalmente, o que muda é apenas a validade da receita. O Relatório Médico Detalhado é gerado a partir da anamnese clínica preenchida.
+                    A receita será emitida com dose máxima estabelecida ({maintenanceDrops} gotas × 2/dia). {detailedQuantityText(calcDetailedQuantity(maintenanceDrops, selectedProduct.dropsPerBottle))} O Guia do Paciente segue o protocolo padrão de titulação progressiva. O Relatório Médico Detalhado é gerado a partir da anamnese clínica preenchida.
                   </p>
                 </div>
               )}
