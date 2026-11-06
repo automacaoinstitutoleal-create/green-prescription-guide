@@ -1,3 +1,4 @@
+import { calcDetailedQuantity, detailedQuantityText, type DetailedQuantity } from "./laudoRules";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { PATHOLOGIES, getDoseRange, type Product, type TitulationStep, type TitulationConfig } from "./prescriptionData";
@@ -32,6 +33,10 @@ interface PrescriptionInfo {
   titulationSteps: TitulationStep[];
   patientWeight?: number | null;
   bottles: number;
+  /** Fluxo detalhado: quantidade anual/trimestral pelo teto de dose. */
+  bottlesYear?: number;
+  bottlesQuarter?: number;
+  dropsPerDay?: number;
   mgPerDrop: number;       // mg canabinoides totais per drop
   mgCbdPerDrop: number;    // mg CBD per drop
   config: TitulationConfig;
@@ -39,8 +44,17 @@ interface PrescriptionInfo {
   productComposition: string;
   receituarioType: string;
   /** When true, the prescription is for legal/judicial purposes:
-   * dose máxima fixa, validade 1 ano, sem titulação. */
+   * quantidade anual pelo teto de dose; sem impressão de validade. */
   isLegalCase?: boolean;
+}
+
+/** Quantidade anual/trimestral persistida; registros antigos são recalculados
+ * pelo teto de dose salvo (a coluna mensal legada não é reinterpretada). */
+function detailedQuantityOf(pd: PrescriptionInfo): DetailedQuantity {
+  if (pd.bottlesYear && pd.bottlesQuarter && pd.dropsPerDay) {
+    return { bottlesYear: pd.bottlesYear, bottlesQuarter: pd.bottlesQuarter, dropsPerDay: pd.dropsPerDay, dropsPerBottle: 900 };
+  }
+  return calcDetailedQuantity(pd.config.maintenanceDrops, 900);
 }
 
 export interface GeneratedPDF {
@@ -187,7 +201,7 @@ export function generatePrescriptionPDF({ doctor, patient, prescriptionData: pd,
   let y = drawPageHeader(doc, {
     documentTitle: "Receita Médica",
     documentSubtitle: pd.isLegalCase
-      ? "Receita branca · uso contínuo · validade 1 ano"
+      ? "Receita branca · uso contínuo"
       : "Receita branca · ajuste progressivo de dose",
     doctor,
   });
@@ -274,14 +288,7 @@ export function generatePrescriptionPDF({ doctor, patient, prescriptionData: pd,
   // ─── Quantidade ───
   y = drawSectionHeader(doc, y, "Quantidade prescrita");
   if (pd.isLegalCase) {
-    y = writeParagraph(doc, y,
-      `${pd.bottles} frasco(s) de 30 mL por mês — uso contínuo.`,
-      { bold: true, gap: 1 }
-    );
-    y = drawCallout(doc, y,
-      "Validade da prescrição: 1 (um) ano a partir da data de emissão. Validade estendida para tratamento contínuo.",
-      { variant: "info", title: "Validade da prescrição", size: PDF_THEME.font.bodySm, gap: 4 }
-    );
+    y = writeParagraph(doc, y, detailedQuantityText(detailedQuantityOf(pd)), { bold: true, gap: 2 });
     y = writeParagraph(doc, y,
       "Acompanhamento clínico mínimo a cada 90 dias para reavaliação da resposta terapêutica.",
       { size: PDF_THEME.font.bodySm, color: PDF_THEME.color.textMuted, gap: 2 }
@@ -808,7 +815,7 @@ export function generateLegalReportPDF({
     y = writeParagraph(doc, y, "Plano de monitoramento e acompanhamento:", { bold: true, gap: 1 });
     y = writeParagraph(doc, y, answers.monitoramento, { gap: 2 });
   }
-  y = writeKeyValue(doc, y, "Quantidade prescrita por mês", `${pd.bottles} frasco(s) de 30 mL`, { gap: 2 });
+  y = writeParagraph(doc, y, detailedQuantityText(detailedQuantityOf(pd)), { bold: true, gap: 2 });
 
   // ─── 8. Riscos clínicos da interrupção ───
   if (answers.riscos_interrupcao || answers.urgencia === "sim" || answers.urgencia_motivo) {
@@ -848,15 +855,8 @@ export function generateLegalReportPDF({
   // ─── Conclusão clínica ───
   y = drawSectionHeader(doc, y, "Conclusão clínica", { number: conclusionNumber });
 
-  // Parágrafo-padrão com as palavras-chave jurídico-clínicas exigidas
-  // para maximizar a possibilidade de ganho do paciente ao tratamento.
-  const keywordText = isSUS
-    ? `Considerando o quadro clínico apresentado, o esgotamento das alternativas terapêuticas disponíveis no sistema público de saúde e o perfil de segurança e eficácia do canabidiol, o tratamento com ${pd.productFullLabel} é IMPRESCINDÍVEL para este paciente. Trata-se de conduta SEGURA e EFICAZ, FUNDAMENTADA EM EVIDÊNCIAS CIENTÍFICAS ROBUSTAS, e consiste na ÚLTIMA TERAPÊUTICA APLICÁVEL diante da ineficácia das opções prévias. O início e a continuidade do tratamento são URGENTES, sob risco de agravamento clínico irreversível e comprometimento da capacidade funcional e da qualidade de vida do paciente.`
-    : `Considerando o quadro clínico apresentado, os resultados insatisfatórios das alternativas terapêuticas previamente tentadas e o perfil de segurança e eficácia do canabidiol, o tratamento com ${pd.productFullLabel} é IMPRESCINDÍVEL para este paciente. Trata-se de conduta SEGURA e EFICAZ, FUNDAMENTADA EM EVIDÊNCIAS CIENTÍFICAS ROBUSTAS, e consiste na ÚLTIMA TERAPÊUTICA APLICÁVEL diante da ineficácia das opções prévias. O início e a continuidade do tratamento são URGENTES, sob risco de agravamento clínico irreversível e comprometimento da capacidade funcional e da qualidade de vida do paciente.`;
-  y = writeParagraph(doc, y, keywordText, { bold: true, gap: 2 });
-
+  // Conclusão editável pelo médico (texto sugerido com IMPRESCINDÍVEL/URGENTES).
   if (answers.conclusao_texto) {
-    y = writeParagraph(doc, y, "Considerações complementares do médico assistente:", { bold: true, gap: 1 });
     y = writeParagraph(doc, y, answers.conclusao_texto, { gap: 2 });
   }
 
