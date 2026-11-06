@@ -97,7 +97,7 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
         required: true,
         voiceCapture: true,
         defaultText:
-          "O paciente apresenta {pathology} com evolução progressiva. Inicialmente os sintomas eram intermitentes e respondiam parcialmente às medidas iniciais. Com o tempo, houve aumento da frequência e intensidade, com piora funcional progressiva. Atualmente o quadro mantém-se em padrão crônico, com flutuações que não retornam ao quadro inicial.",
+          "Quando começou? Como piorou? O que o paciente deixou de conseguir fazer?",
       },
       {
         id: "sintomas_atuais",
@@ -107,7 +107,7 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
         required: true,
         voiceCapture: true,
         defaultText:
-          "O paciente apresenta atualmente sintomas característicos de {pathology}, com intensidade moderada a importante. Há comprometimento da qualidade de vida e da capacidade funcional. Os sintomas estão presentes na maior parte dos dias.",
+          "Quando começou? Como piorou? O que o paciente deixou de conseguir fazer?",
       },
       {
         id: "impacto_funcional",
@@ -118,7 +118,7 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
         required: true,
         voiceCapture: true,
         defaultText:
-          "O quadro causa impacto funcional significativo: comprometimento das atividades laborais e sociais, alteração do sono, redução da autonomia para atividades de vida diária e prejuízo da qualidade de vida global.",
+          "Quando começou? Como piorou? O que o paciente deixou de conseguir fazer?",
       },
       {
         id: "exames_realizados",
@@ -176,18 +176,6 @@ export const ANAMNESE_SCHEMA: AnamneseSection[] = [
     description:
       "Liste os medicamentos e terapias já testadas, com dose, duração e motivo da descontinuação. Esta seção fundamenta clinicamente a indicação do canabidiol.",
     fields: [
-      {
-        id: "tratamentos_lista",
-        label: "Medicamentos e terapias já utilizadas",
-        type: "textarea",
-        hint: "Para cada um: nome, dose máxima atingida, duração, motivo da suspensão (ineficácia / efeitos adversos / contraindicação).",
-        placeholder:
-          "Ex.:\n• Sertralina 200 mg/dia por 8 meses — ineficácia parcial e ganho de peso de 12 kg\n• Clonazepam 4 mg/dia por 4 meses — sedação excessiva, queda postural\n• Quetiapina 300 mg/dia por 6 meses — síndrome metabólica\n• TCC semanal por 18 meses — sem resposta adequada",
-        required: true,
-        voiceCapture: true,
-        defaultText:
-          "Foram tentadas as seguintes alternativas terapêuticas, sem resposta clínica satisfatória:\n• [medicamento 1] — dose, duração, motivo da descontinuação\n• [medicamento 2] — dose, duração, motivo da descontinuação\n• [medicamento 3] — dose, duração, motivo da descontinuação\n\n[Adicione terapias não-farmacológicas relevantes: fisioterapia, TCC, etc.]",
-      },
       {
         id: "ineficacia_justificativa",
         label: "Justificativa clínica da inadequação dos tratamentos prévios",
