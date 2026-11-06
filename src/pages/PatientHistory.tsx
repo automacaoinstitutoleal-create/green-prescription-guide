@@ -91,7 +91,11 @@ export default function PatientHistory() {
   // O registro original é preservado. Salva antes de gerar o PDF; o download
   // exige clique explícito (compatibilidade com celulares).
   const handleRenew = async (presc: PrescriptionRow) => {
-    if (!user || !patient || !doctor) return;
+    if (!user || !patient || !doctor) {
+      void reportAppError({ screen: "historico_paciente", operation: "renovar_receita", stage: "dados_incompletos", error: new Error("Paciente ou perfil médico não carregado"), doctorId: user?.id, context: { hasDoctor: Boolean(doctor) } });
+      toast.error("Não foi possível carregar seus dados de médico. Complete o perfil e tente novamente.");
+      return;
+    }
     setRenewing(presc.id);
     if (renewed) URL.revokeObjectURL(renewed.url);
     setRenewed(null);
