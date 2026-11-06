@@ -19,6 +19,8 @@ export default function Profile() {
     phone: "",
     address: "",
     email: "",
+    rqe: "",
+    especialidade_rqe: "",
   });
 
   useEffect(() => {
@@ -33,6 +35,8 @@ export default function Profile() {
           phone: data.phone || "",
           address: data.address || "",
           email: (data as { email?: string }).email || "",
+          rqe: data.rqe || "",
+          especialidade_rqe: data.especialidade_rqe || "",
         });
       }
     });
@@ -42,7 +46,8 @@ export default function Profile() {
     e.preventDefault();
     if (!user) return;
     setLoading(true);
-    const { email: _email, ...updateData } = form;
+    const { email: _email, ...rest } = form;
+    const updateData = { ...rest, rqe: rest.rqe.trim() || null, especialidade_rqe: rest.especialidade_rqe.trim() || null };
     const { error } = await supabase.from("doctor_profiles").update(updateData).eq("user_id", user.id);
     setLoading(false);
     if (error) {
@@ -97,6 +102,22 @@ export default function Profile() {
                 value={form.specialty}
                 onChange={(v) => setForm((f) => ({ ...f, specialty: v }))}
                 placeholder="Neurologia, Reumatologia, Psiquiatria…"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label="RQE nº"
+                mono
+                value={form.rqe}
+                onChange={(v) => setForm((f) => ({ ...f, rqe: v }))}
+                hint="Opcional. Impresso no cabeçalho e na assinatura do relatório."
+              />
+              <Field
+                label="Especialidade do RQE"
+                value={form.especialidade_rqe}
+                onChange={(v) => setForm((f) => ({ ...f, especialidade_rqe: v }))}
+                placeholder="Ex.: Reumatologia"
               />
             </div>
 

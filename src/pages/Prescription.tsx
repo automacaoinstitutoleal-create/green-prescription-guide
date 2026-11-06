@@ -27,7 +27,9 @@ import { AnamneseForm } from "@/components/AnamneseForm";
 import { AppShell } from "@/components/AppShell";
 import { cn } from "@/lib/utils";
 import { reportAppError } from "@/lib/errorLogger";
-import { calcDetailedQuantity, detailedQuantityText, cbdMgPerDay, refreshUntouchedDefaults } from "@/lib/laudoRules";
+import { calcDetailedQuantity, detailedQuantityText, cbdMgPerDay, refreshUntouchedDefaults, emptyLaudo, syncSusItems, blockingIssues, storyIsStandard, STANDARD_STORY_WARNING, type LaudoData } from "@/lib/laudoRules";
+import { LaudoStructuredForm } from "@/components/LaudoStructuredForm";
+import { getMissingRequiredFields } from "@/lib/anamneseSchema";
 
 interface Patient {
   id: string;
@@ -63,7 +65,8 @@ export default function Prescription() {
   const [readyDocuments, setReadyDocuments] = useState<{ label: string; filename: string; url: string }[]>([]);
 
   // Step 1 - Doctor (editable for this prescription)
-  const [editDoctor, setEditDoctor] = useState({ full_name: "", crm: "", specialty: "", phone: "", address: "" });
+  const [editDoctor, setEditDoctor] = useState({ full_name: "", crm: "", specialty: "", phone: "", address: "", rqe: "", especialidade_rqe: "" });
+  const [laudo, setLaudo] = useState<LaudoData>(emptyLaudo());
 
   // Step 2 - Patient edit mode
   const [editingPatient, setEditingPatient] = useState(false);
@@ -161,7 +164,7 @@ export default function Prescription() {
     if (!user || !patientId) return;
     Promise.all([
       supabase.from("patients").select("*").eq("id", patientId).eq("doctor_id", user.id).single(),
-      supabase.from("doctor_profiles").select("full_name, crm, specialty, phone, address").eq("user_id", user.id).single(),
+      supabase.from("doctor_profiles").select("full_name, crm, specialty, phone, address, rqe, especialidade_rqe").eq("user_id", user.id).single(),
     ]).then(([patRes, docRes]) => {
       if (patRes.error) void reportAppError({ screen: "prescricao", operation: "carregar_paciente", stage: "abertura", error: patRes.error, doctorId: user.id });
       if (docRes.error) void reportAppError({ screen: "prescricao", operation: "carregar_perfil_medico", stage: "abertura", error: docRes.error, doctorId: user.id });
@@ -174,6 +177,8 @@ export default function Prescription() {
           specialty: docRes.data.specialty,
           phone: docRes.data.phone || "",
           address: docRes.data.address || "",
+          rqe: docRes.data.rqe || "",
+          especialidade_rqe: docRes.data.especialidade_rqe || "",
         });
       }
       setLoading(false);
@@ -225,6 +230,11 @@ export default function Prescription() {
   );
   /** Patologia dominante — usada onde é preciso uma única patologia */
   const primaryPathology = combined.dominant;
+
+  // Protocolo SUS acompanha as patologias, preservando o que já foi preenchido
+  useEffect(() => {
+    setLaudo((cur) => ({ ...cur, susItems: syncSusItems(cur.susItems, selectedPathologies.map((p) => p.name)) }));
+  }, [selectedPathologies]);
 
   // Diagnóstico consolidado quando as patologias mudam
   useEffect(() => {
@@ -317,6 +327,17 @@ export default function Prescription() {
       toast.error("Preencha o nome e o CRM do médico na primeira etapa antes de gerar o documento.");
       return;
     }
+    if (purpose === "RELATORIO_DETALHADO") {
+      const issues = [
+        ...blockingIssues({ laudo, weight: patient.weight, pathologyNames: selectedPathologies.map((p) => p.name) }),
+        ...getMissingRequiredFields(anamneseAnswers).map((m) => `Preencha: ${m.label}`),
+      ];
+      if (issues.length > 0) {
+        void reportAppError({ screen: "prescricao", operation: "gerar_documento", stage: "validacao_relatorio", error: new Error("Campos obrigatórios pendentes"), doctorId: user.id, context: { docType, issueCount: issues.length, step } });
+        toast.error(`Antes de emitir: ${issues[0]}${issues.length > 1 ? ` (+${issues.length - 1} pendência(s))` : ""}`);
+        return;
+      }
+    }
     setSaving(true);
     readyDocuments.forEach((document) => URL.revokeObjectURL(document.url));
     setReadyDocuments([]);
@@ -339,6 +360,16 @@ export default function Prescription() {
         : {}),
       mgPerDrop,
       mgCbdPerDrop,
+      ...(purpose === "RELATORIO_DETALHADO"
+        ? {
+            laudo,
+            initialCbdMgDay: cbdMgPerDay(initialDrops, selectedProduct),
+            maxCbdMgDay: cbdMgPerDay(maintenanceDrops, selectedProduct),
+            literatureMaxMgDay: combined.doseMax,
+            doctorRqe: editDoctor.rqe || null,
+            doctorRqeSpecialty: editDoctor.especialidade_rqe || null,
+          }
+        : {}),
       config: titConfig,
       productFullLabel: selectedProduct.fullLabel,
       productComposition: selectedProduct.compositionLabel,
@@ -589,6 +620,14 @@ export default function Prescription() {
                 <div className="sm:col-span-2">
                   <Label>Endereço</Label>
                   <Input value={editDoctor.address} onChange={e => setEditDoctor({...editDoctor, address: e.target.value})} />
+                </div>
+                <div>
+                  <Label>RQE nº (opcional)</Label>
+                  <Input value={editDoctor.rqe} onChange={e => setEditDoctor({...editDoctor, rqe: e.target.value})} />
+                </div>
+                <div>
+                  <Label>Especialidade do RQE</Label>
+                  <Input value={editDoctor.especialidade_rqe} onChange={e => setEditDoctor({...editDoctor, especialidade_rqe: e.target.value})} />
                 </div>
               </div>
               <div className="flex justify-end">
@@ -1069,12 +1108,21 @@ export default function Prescription() {
               </div>
 
 
+              {storyIsStandard(anamneseAnswers) && (
+                <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" /> {STANDARD_STORY_WARNING}
+                </div>
+              )}
+              {!patient?.weight && (
+                <p className="text-sm text-destructive">O peso do paciente é obrigatório para o relatório. Atualize na etapa 2.</p>
+              )}
               <AnamneseForm
                 answers={anamneseAnswers}
                 onChange={setAnamneseAnswers}
                 customFields={customAnamneseFields}
                 onCustomFieldsChange={setCustomAnamneseFields}
               />
+              <LaudoStructuredForm laudo={laudo} onChange={setLaudo} pathologyNames={selectedPathologies.map((p) => p.name)} />
               <div className="flex justify-between">
                 <Button variant="outline" onClick={() => setStep(5)}><ArrowLeft className="h-4 w-4 mr-1" /> Voltar</Button>
                 <Button onClick={() => setStep(7)}>Próximo <ArrowRight className="h-4 w-4 ml-1" /></Button>
@@ -1308,7 +1356,7 @@ export default function Prescription() {
               <div className="grid gap-4">
                 <div className="p-3 rounded-lg bg-muted">
                   <p className="text-xs text-muted-foreground">Médico</p>
-                  <p className="font-medium">Dr(a). {editDoctor.full_name} — CRM {editDoctor.crm} — {editDoctor.specialty}</p>
+                  <p className="font-medium">Dr(a). {editDoctor.full_name} — CRM {editDoctor.crm}{editDoctor.rqe ? ` — RQE nº ${editDoctor.rqe}` : ""} — {editDoctor.especialidade_rqe || editDoctor.specialty}</p>
                 </div>
                 <div className="p-3 rounded-lg bg-muted">
                   <p className="text-xs text-muted-foreground">Paciente</p>
