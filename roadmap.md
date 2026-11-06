@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Entrega 1: cálculo anual/trimestral, renovação e textos clínicos conforme documento de 06/11/2026
+- [x] Entrega 1: cálculo anual/trimestral, renovação e textos clínicos conforme documento de 06/11/2026 (testada)
 - [ ] Entrega 2: tratamentos, alternativas, RQE, escalas, dose e declaração de conflito
 - [ ] Entrega 3: revisão interna de laudos e armazenamento privado
 - [ ] Validar cada entrega e o caso de aceite antes da próxima
