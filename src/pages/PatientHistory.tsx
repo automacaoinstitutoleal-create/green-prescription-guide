@@ -54,7 +54,7 @@ export default function PatientHistory() {
   const { user } = useAuth();
   const [prescriptions, setPrescriptions] = useState<PrescriptionRow[]>([]);
   const [patient, setPatient] = useState<Patient | null>(null);
-  const [doctor, setDoctor] = useState<{ full_name: string; crm: string; specialty: string; phone: string | null; address: string | null } | null>(null);
+  const [doctor, setDoctor] = useState<{ full_name: string; crm: string; specialty: string; phone: string | null; address: string | null; rqe: string | null; especialidade_rqe: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export default function PatientHistory() {
     Promise.all([
       supabase.from("patients").select("*").eq("id", patientId).eq("doctor_id", user.id).single(),
       supabase.from("prescriptions").select("*").eq("patient_id", patientId).eq("doctor_id", user.id).order("created_at", { ascending: false }),
-      supabase.from("doctor_profiles").select("full_name, crm, specialty, phone, address").eq("user_id", user.id).single(),
+      supabase.from("doctor_profiles").select("full_name, crm, specialty, phone, address, rqe, especialidade_rqe").eq("user_id", user.id).single(),
     ]).then(([patRes, prescRes, docRes]) => {
       if (patRes.error) void reportAppError({ screen: "historico_paciente", operation: "carregar_paciente", stage: "abertura", error: patRes.error, doctorId: user.id });
       if (prescRes.error) void reportAppError({ screen: "historico_paciente", operation: "carregar_receitas", stage: "abertura", error: prescRes.error, doctorId: user.id });
