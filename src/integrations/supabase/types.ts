@@ -7,6 +7,11 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.5"
+  }
   public: {
     Tables: {
       annotations: {
@@ -150,36 +155,37 @@ export type Database = {
         Row: {
           created_at: string
           doctor_id: string
-          doctor_snapshot: Json
+          doctor_snapshot: NonNullable<Json>
           finalized_at: string | null
           id: string
           patient_id: string
           prescription_id: string
-          snapshot: Json
+          snapshot: NonNullable<Json>
           status: string
           storage_path: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           doctor_id: string
-          doctor_snapshot?: Json
+          doctor_snapshot?: NonNullable<Json>
           finalized_at?: string | null
           id?: string
           patient_id: string
           prescription_id: string
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
           status?: string
           storage_path?: string | null
         }
         Update: {
           created_at?: string
           doctor_id?: string
-          doctor_snapshot?: Json
+          doctor_snapshot?: NonNullable<Json>
           finalized_at?: string | null
           id?: string
           patient_id?: string
           prescription_id?: string
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
           status?: string
           storage_path?: string | null
         }
@@ -322,6 +328,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -354,7 +361,7 @@ export type Database = {
       }
       laudo_review_findings: { Args: { d: Json; s: Json }; Returns: Json }
       list_laudos_for_review: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           created_at: string
           doctor_crm: string
@@ -499,4 +506,3 @@ export const Constants = {
     },
   },
 } as const
-
