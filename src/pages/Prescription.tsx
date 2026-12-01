@@ -311,6 +311,19 @@ export default function Prescription() {
 
   const lastDefaultsRef = useRef<Record<string, string>>({});
 
+  /** Arquiva o laudo no armazenamento privado para revisão interna; falha nunca bloqueia o download. */
+  const archiveLaudo = async (prescriptionId: string, blob: Blob, doctorId: string) => {
+    const { data: reg, error: regErr } = await supabase.from("generated_laudos").insert({ prescription_id: prescriptionId, doctor_id: doctorId, patient_id: patient!.id }).select("id").single();
+    if (regErr || !reg) {
+      void reportAppError({ screen: "prescricao", operation: "arquivar_laudo", stage: "registro", error: regErr, doctorId });
+      return;
+    }
+    const { error: upErr } = await supabase.storage.from("laudos").upload(`${doctorId}/${reg.id}.pdf`, blob, { contentType: "application/pdf" });
+    if (upErr) void reportAppError({ screen: "prescricao", operation: "arquivar_laudo", stage: "envio_pdf", error: upErr, doctorId });
+    const { error: finErr } = await supabase.rpc("finalize_generated_laudo", { _id: reg.id, _success: !upErr });
+    if (finErr) void reportAppError({ screen: "prescricao", operation: "arquivar_laudo", stage: "finalizacao", error: finErr, doctorId });
+  };
+
   const handleSaveAndDownload = async (docType: "receita" | "guia" | "ambos" | "relatorio") => {
     if (!user || !patient || !doctor) {
       void reportAppError({ screen: "prescricao", operation: "gerar_documento", stage: `etapa_${step}_dados_incompletos`, error: new Error("Dados essenciais não carregados"), doctorId: user?.id, context: { docType, hasUser: Boolean(user), hasDoctor: Boolean(doctor), step } });
@@ -397,7 +410,7 @@ export default function Prescription() {
       prescription_data: JSON.parse(JSON.stringify(prescriptionDataForStorage)),
     };
 
-    const { error } = await supabase.from("prescriptions").insert(insertData);
+    const { data: savedRx, error } = await supabase.from("prescriptions").insert(insertData).select("id").single();
     if (error) {
       void reportAppError({ screen: "prescricao", operation: "salvar_receita", stage: `etapa_${step}_persistencia`, error, doctorId: user.id, context: { docType, purpose: purpose || "nao_definido", step, pathologyCount: selectedPathologies.length } });
       toast.error("Erro ao salvar receita: " + error.message);
@@ -470,6 +483,7 @@ export default function Prescription() {
           autoSave: false,
         });
         generated.push({ label: "Baixar Relatório Médico", filename: pdf.filename, url: URL.createObjectURL(pdf.blob) });
+        if (savedRx?.id) await archiveLaudo(savedRx.id, pdf.blob, user.id);
       }
       setReadyDocuments(generated);
       toast.success("Documento pronto. Toque no botão de baixar que apareceu abaixo.");

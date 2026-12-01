@@ -47,7 +47,13 @@ export default function Profile() {
     if (!user) return;
     setLoading(true);
     const { email: _email, ...rest } = form;
-    const updateData = { ...rest, rqe: rest.rqe.trim() || null, especialidade_rqe: rest.especialidade_rqe.trim() || null };
+    const hasRqe = Boolean(rest.rqe.trim());
+    const updateData = {
+      ...rest,
+      rqe: rest.rqe.trim() || null,
+      especialidade_rqe: rest.especialidade_rqe.trim() || null,
+      ...(hasRqe ? { rqe_declared_none: false, rqe_prompt_answered_at: new Date().toISOString() } : {}),
+    };
     const { error } = await supabase.from("doctor_profiles").update(updateData).eq("user_id", user.id);
     setLoading(false);
     if (error) {

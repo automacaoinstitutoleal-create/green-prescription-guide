@@ -107,6 +107,8 @@ export type Database = {
           id: string
           phone: string | null
           rqe: string | null
+          rqe_declared_none: boolean
+          rqe_prompt_answered_at: string | null
           specialty: string
           updated_at: string
           user_id: string
@@ -121,6 +123,8 @@ export type Database = {
           id?: string
           phone?: string | null
           rqe?: string | null
+          rqe_declared_none?: boolean
+          rqe_prompt_answered_at?: string | null
           specialty?: string
           updated_at?: string
           user_id: string
@@ -134,11 +138,67 @@ export type Database = {
           id?: string
           phone?: string | null
           rqe?: string | null
+          rqe_declared_none?: boolean
+          rqe_prompt_answered_at?: string | null
           specialty?: string
           updated_at?: string
           user_id?: string
         }
         Relationships: []
+      }
+      generated_laudos: {
+        Row: {
+          created_at: string
+          doctor_id: string
+          doctor_snapshot: Json
+          finalized_at: string | null
+          id: string
+          patient_id: string
+          prescription_id: string
+          snapshot: Json
+          status: string
+          storage_path: string | null
+        }
+        Insert: {
+          created_at?: string
+          doctor_id: string
+          doctor_snapshot?: Json
+          finalized_at?: string | null
+          id?: string
+          patient_id: string
+          prescription_id: string
+          snapshot?: Json
+          status?: string
+          storage_path?: string | null
+        }
+        Update: {
+          created_at?: string
+          doctor_id?: string
+          doctor_snapshot?: Json
+          finalized_at?: string | null
+          id?: string
+          patient_id?: string
+          prescription_id?: string
+          snapshot?: Json
+          status?: string
+          storage_path?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "generated_laudos_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "generated_laudos_prescription_id_fkey"
+            columns: ["prescription_id"]
+            isOneToOne: false
+            referencedRelation: "prescriptions"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       patients: {
         Row: {
@@ -255,15 +315,59 @@ export type Database = {
           },
         ]
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      finalize_generated_laudo: {
+        Args: { _id: string; _success: boolean }
+        Returns: string
+      }
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      laudo_review_findings: { Args: { d: Json; s: Json }; Returns: Json }
+      list_laudos_for_review: {
+        Args: never
+        Returns: {
+          created_at: string
+          doctor_crm: string
+          doctor_name: string
+          findings: Json
+          id: string
+          pathology: string
+          patient_name: string
+        }[]
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "laudo_reviewer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -390,7 +494,9 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["laudo_reviewer"],
+    },
   },
 } as const
 

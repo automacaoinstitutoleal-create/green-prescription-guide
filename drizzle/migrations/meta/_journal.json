@@ -15,6 +15,13 @@
       "when": 1793987452574,
       "tag": "0001_doctor_profiles_rqe",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796153043986,
+      "tag": "0002_laudo_review_area",
+      "breakpoints": true
     }
   ]
 }

@@ -17,6 +17,7 @@ import Profile from "./pages/Profile";
 import NotFound from "./pages/NotFound";
 import AdminPanel from "./pages/AdminPanel";
 import ScientificLibrary from "./pages/ScientificLibrary";
+import LaudoReview from "./pages/LaudoReview";
 
 const queryClient = new QueryClient();
 
@@ -40,6 +41,7 @@ const App = () => (
               <Route path="/prescricao/:patientId" element={<ProtectedRoute><Prescription /></ProtectedRoute>} />
               <Route path="/pacientes/:patientId/historico" element={<ProtectedRoute><PatientHistory /></ProtectedRoute>} />
               <Route path="/biblioteca" element={<ProtectedRoute><ScientificLibrary /></ProtectedRoute>} />
+              <Route path="/revisao-laudos" element={<ProtectedRoute><LaudoReview /></ProtectedRoute>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>

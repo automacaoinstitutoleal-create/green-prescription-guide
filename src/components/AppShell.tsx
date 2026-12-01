@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { BrandLockup, BrandMark } from "@/components/BrandMark";
 import { reportAppError } from "@/lib/errorLogger";
+import { RqePromptDialog } from "@/components/RqePromptDialog";
 import {
   Users,
   BookOpen,
@@ -14,6 +15,7 @@ import {
   X,
   ChevronRight,
   Shield,
+  ClipboardCheck,
 } from "lucide-react";
 
 interface NavItem {
@@ -63,6 +65,14 @@ export function AppShell({
   const location = useLocation();
   const [doctor, setDoctor] = useState<DoctorSummary | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isReviewer, setIsReviewer] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    supabase.from("user_roles").select("role").eq("user_id", user.id).eq("role", "laudo_reviewer").maybeSingle()
+      .then(({ data }) => setIsReviewer(Boolean(data)));
+  }, [user]);
+  const navItems = isReviewer ? [...NAV_ITEMS, { to: "/revisao-laudos", label: "Revisão de laudos", icon: ClipboardCheck }] : NAV_ITEMS;
 
   useEffect(() => {
     if (!user) return;
@@ -106,6 +116,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background">
+      <RqePromptDialog />
       {/* Sidebar */}
       <aside
         className={cn(
@@ -144,7 +155,7 @@ export function AppShell({
 
         <nav className="mt-5 flex-1 space-y-0.5 px-3">
           <p className="eyebrow mb-2 px-2">Navegação</p>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isActiveRoute(location.pathname, item);
             return (

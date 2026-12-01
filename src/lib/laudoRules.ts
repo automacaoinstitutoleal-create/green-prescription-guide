@@ -302,6 +302,7 @@ export const RQE_AREAS: Record<PathologyGroup, string[]> = {
 
 export function reviewFindings(s: {
   conclusion: string; rqe?: string | null; rqeSpecialty?: string | null; pathologyNames: string[];
+  rqeDeclaredNone?: boolean;
   maxMgDay: number; weightKg: number; literatureMaxMgDay: number; answers: Record<string, string>;
 }): ReviewFinding[] {
   const out: ReviewFinding[] = [];
@@ -309,11 +310,23 @@ export function reviewFindings(s: {
   if (kw.length) out.push({ code: "palavras_conclusao", section: "Conclusão clínica", what: `Faltam: ${kw.join(", ")}`, why: "A conclusão sugerida traz essas palavras e elas foram removidas.", fix: "Reinserir IMPRESCINDÍVEL e URGENTES na conclusão, se clinicamente adequado." });
   const groups = Array.from(new Set(s.pathologyNames.map(pathologyGroup))).filter((g) => RQE_AREAS[g].length);
   const spec = (s.rqeSpecialty ?? "").toLowerCase();
-  if (!s.rqe?.trim() || (groups.length && !groups.every((g) => RQE_AREAS[g].some((a) => spec.includes(a)))))
+  if (s.rqeDeclaredNone)
+    out.push({ code: "medico_sem_rqe", section: "Identificação do médico", what: "Médico sem RQE", why: "O médico declarou não possuir RQE.", fix: "Avaliar se o relatório deve ser assinado por médico com RQE na área da patologia." });
+  else if (!s.rqe?.trim() || (groups.length && !groups.every((g) => RQE_AREAS[g].some((a) => spec.includes(a)))))
     out.push({ code: "rqe", section: "Identificação do médico", what: s.rqe?.trim() ? `RQE em "${s.rqeSpecialty || "—"}" não corresponde à área da patologia` : "RQE ausente", why: "Relatório sem RQE na área da patologia tende a ser questionado.", fix: "Confirmar RQE e especialidade no perfil do médico." });
   if (s.literatureMaxMgDay > 0 && s.maxMgDay > s.literatureMaxMgDay + 1e-9)
     out.push({ code: "dose_acima", section: "Protocolo terapêutico", what: `Dose máxima ${fmtBR(s.maxMgDay, 2)} mg/dia acima de ${fmtBR(s.literatureMaxMgDay, 0)} mg/dia da literatura`, why: "Dose acima da faixa do catálogo/literatura.", fix: "Conferir a dose ou justificar clinicamente no relatório." });
   if (storyIsStandard(s.answers))
     out.push({ code: "relato_padrao", section: "História da doença atual", what: "Relato igual ao roteiro padrão", why: "O relato não descreve o caso deste paciente.", fix: "Descrever evolução, sintomas e impacto do paciente." });
   return out;
+}
+
+export function reviewStatusLabel(findings: unknown[]): string {
+  return findings.length ? `Revisar (${findings.length})` : "OK";
+}
+
+/** Janela de RQE no login: aparece só se o médico não tem RQE e ainda não respondeu. */
+export function shouldAskRqe(p: { rqe?: string | null; rqe_prompt_answered_at?: string | null; rqe_declared_none?: boolean } | null): boolean {
+  if (!p) return false;
+  return !p.rqe?.trim() && !p.rqe_prompt_answered_at && !p.rqe_declared_none;
 }
