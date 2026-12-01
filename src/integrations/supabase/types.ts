@@ -25,6 +25,7 @@ export type Database = {
           text: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           current_dose?: string | null
@@ -67,9 +68,10 @@ export type Database = {
           page_url: string | null
           screen: string
           stage: string
-          technical_context: Json
+          technical_context: NonNullable<Json>
           user_agent: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           doctor_id: string
@@ -81,7 +83,7 @@ export type Database = {
           page_url?: string | null
           screen: string
           stage: string
-          technical_context?: Json
+          technical_context?: NonNullable<Json>
           user_agent?: string | null
         }
         Update: {
@@ -95,7 +97,7 @@ export type Database = {
           page_url?: string | null
           screen?: string
           stage?: string
-          technical_context?: Json
+          technical_context?: NonNullable<Json>
           user_agent?: string | null
         }
         Relationships: []
@@ -112,6 +114,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           created_at?: string
@@ -156,6 +159,7 @@ export type Database = {
           updated_at: string
           weight: number | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           birth_date?: string | null
@@ -211,6 +215,7 @@ export type Database = {
           titulation_protocol: Json | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           calculated_dose?: number | null
           created_at?: string
